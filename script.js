@@ -3,6 +3,7 @@ class ScoreTracker {
         this.themeMediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
         this.scores = this.loadScores();
         this.chart = null;
+        this.rankChart = null;
         this.editingIndex = -1;
         this.theme = this.loadTheme();
         this.applyTheme(this.theme, false);
@@ -14,6 +15,7 @@ class ScoreTracker {
         this.setMaxDate();
         this.renderScores();
         this.renderChart();
+        this.renderRankChart();
         this.renderTrends();
         this.updateThemeToggle();
     }
@@ -109,6 +111,10 @@ class ScoreTracker {
         if (this.chart) {
             this.renderChart();
         }
+
+        if (this.rankChart) {
+            this.renderRankChart();
+        }
     }
 
     toggleTheme() {
@@ -175,20 +181,40 @@ class ScoreTracker {
         return Number.isFinite(score) ? score : NaN;
     }
 
+    parseRank(inputId) {
+        const rank = Number.parseInt(document.getElementById(inputId).value, 10);
+        return Number.isFinite(rank) ? rank : NaN;
+    }
+
+    normalizeResult(result, score) {
+        if (result === 'pass' || result === 'fail') {
+            return result;
+        }
+
+        return Number(score) >= 100 ? 'pass' : 'fail';
+    }
+
+    getResultLabel(result) {
+        return result === 'pass' ? 'Pass' : 'Fail';
+    }
+
     addScore() {
         const date = document.getElementById('testDate').value;
         const score = this.parseScore('testScore');
+        const rank = this.parseRank('testRank');
+        const result = document.getElementById('testResult').value;
 
-        if (!date || !Number.isFinite(score) || score < 0 || score > 200) {
+        if (!date || !Number.isFinite(score) || score < 0 || score > 200 || !Number.isFinite(rank) || rank < 1) {
             this.showAlert('Validation Error', 'Please fill in all fields correctly.');
             return;
         }
 
         // Allow duplicate dates - just add the score
-        this.scores.push({ date, score });
+        this.scores.push({ date, score, rank, result: this.normalizeResult(result, score) });
         this.saveScores();
         this.renderScores();
         this.renderChart();
+        this.renderRankChart();
         this.renderTrends();
         this.clearForm();
     }
@@ -198,23 +224,28 @@ class ScoreTracker {
         const score = this.scores[index];
         document.getElementById('editDate').value = score.date;
         document.getElementById('editScore').value = this.formatScore(score.score);
+        document.getElementById('editRank').value = score.rank ?? '';
+        document.getElementById('editResult').value = this.normalizeResult(score.result, score.score);
         document.getElementById('editModal').style.display = 'block';
     }
 
     updateScore() {
         const date = document.getElementById('editDate').value;
         const score = this.parseScore('editScore');
+        const rank = this.parseRank('editRank');
+        const result = document.getElementById('editResult').value;
 
-        if (!date || !Number.isFinite(score) || score < 0 || score > 200) {
+        if (!date || !Number.isFinite(score) || score < 0 || score > 200 || !Number.isFinite(rank) || rank < 1) {
             this.showAlert('Validation Error', 'Please fill in all fields correctly.');
             return;
         }
 
         // Allow duplicate dates - just update the score
-        this.scores[this.editingIndex] = { date, score };
+        this.scores[this.editingIndex] = { date, score, rank, result: this.normalizeResult(result, score) };
         this.saveScores();
         this.renderScores();
         this.renderChart();
+        this.renderRankChart();
         this.renderTrends();
         this.closeModal();
     }
@@ -226,6 +257,7 @@ class ScoreTracker {
                 this.saveScores();
                 this.renderScores();
                 this.renderChart();
+                this.renderRankChart();
                 this.renderTrends();
             }
         });
@@ -275,6 +307,8 @@ class ScoreTracker {
     clearForm() {
         document.getElementById('testDate').value = '';
         document.getElementById('testScore').value = '';
+        document.getElementById('testRank').value = '';
+        document.getElementById('testResult').value = 'pass';
     }
 
     renderScores() {
@@ -297,6 +331,7 @@ class ScoreTracker {
                 month: 'short',
                 day: 'numeric'
             });
+            const result = this.normalizeResult(scoreData.result, scoreData.score);
 
             return `
                 <div class="score-item">
@@ -304,6 +339,10 @@ class ScoreTracker {
                         <div class="score-date">${formattedDate}</div>
                         <div class="score-value">${this.formatScore(scoreData.score)}/200</div>
                         <div class="score-percentage">${percentage}%</div>
+                        <div class="score-meta">
+                            <span class="score-badge score-rank-badge">Rank ${scoreData.rank ?? '-'}</span>
+                            <span class="score-badge score-${result}">${this.getResultLabel(result)}</span>
+                        </div>
                     </div>
                     <div class="score-actions">
                         <button class="edit-btn" onclick="scoreTracker.editScore(${scoreData.originalIndex})">
@@ -321,6 +360,7 @@ class ScoreTracker {
     renderChart() {
         const ctx = document.getElementById('scoreChart').getContext('2d');
         const chartColors = this.getChartThemeColors();
+        const tracker = this;
         
         if (this.chart) {
             this.chart.destroy();
@@ -389,7 +429,14 @@ class ScoreTracker {
                             },
                             label: function(context) {
                                 const percentage = ((context.parsed.y / 200) * 100).toFixed(1);
-                                return `Score: ${Number(context.parsed.y).toFixed(1)}/200 (${percentage}%)`;
+                                const entry = sortedScores[context.dataIndex];
+                                const rank = entry?.rank ?? '-';
+                                const result = tracker.normalizeResult(entry?.result, entry?.score);
+                                return [
+                                    `Score: ${Number(context.parsed.y).toFixed(1)}/200 (${percentage}%)`,
+                                    `Rank: ${rank}`,
+                                    `Result: ${tracker.getResultLabel(result)}`
+                                ];
                             }
                         }
                     }
@@ -437,9 +484,130 @@ class ScoreTracker {
         });
     }
 
+    renderRankChart() {
+        const ctx = document.getElementById('rankChart').getContext('2d');
+        const chartColors = this.getChartThemeColors();
+
+        if (this.rankChart) {
+            this.rankChart.destroy();
+        }
+
+        if (this.scores.length === 0) {
+            ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+            ctx.font = '16px Inter, Segoe UI, sans-serif';
+            ctx.fillStyle = chartColors.text;
+            ctx.textAlign = 'center';
+            ctx.fillText('No data to display', ctx.canvas.width / 2, ctx.canvas.height / 2);
+            return;
+        }
+
+        const sortedScores = [...this.scores].sort((a, b) => new Date(a.date) - new Date(b.date));
+        const labels = sortedScores.map((score) => new Date(score.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }));
+        const rankData = sortedScores.map((score) => Number(score.rank ?? 0));
+
+        this.rankChart = new Chart(ctx, {
+            type: 'line',
+            data: {
+                labels,
+                datasets: [{
+                    label: 'Rank',
+                    data: rankData,
+                    borderColor: chartColors.pointHover,
+                    backgroundColor: 'rgba(56, 189, 248, 0.12)',
+                    borderWidth: 3,
+                    fill: true,
+                    tension: 0.35,
+                    pointBackgroundColor: chartColors.pointHover,
+                    pointBorderColor: '#fff',
+                    pointBorderWidth: 2,
+                    pointRadius: 6,
+                    pointHoverRadius: 8
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: {
+                        display: true,
+                        position: 'top',
+                        labels: {
+                            color: chartColors.text
+                        }
+                    },
+                    tooltip: {
+                        backgroundColor: chartColors.tooltipBackground,
+                        borderColor: chartColors.tooltipBorder,
+                        borderWidth: 1,
+                        titleColor: chartColors.text,
+                        bodyColor: chartColors.text,
+                        callbacks: {
+                            title: function(context) {
+                                return context[0].label;
+                            },
+                            label: function(context) {
+                                return `Rank: ${Number(context.parsed.y).toFixed(0)}`;
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    y: {
+                        reverse: true,
+                        beginAtZero: false,
+                        grid: {
+                            color: chartColors.grid
+                        },
+                        ticks: {
+                            color: chartColors.text,
+                            callback: function(value) {
+                                return Number(value).toFixed(0);
+                            }
+                        },
+                        title: {
+                            display: true,
+                            text: 'Rank (lower is better)',
+                            color: chartColors.text
+                        }
+                    },
+                    x: {
+                        grid: {
+                            color: chartColors.grid
+                        },
+                        ticks: {
+                            color: chartColors.text
+                        },
+                        title: {
+                            display: true,
+                            text: 'Test Date',
+                            color: chartColors.text
+                        }
+                    }
+                }
+            }
+        });
+    }
+
     loadScores() {
         const saved = localStorage.getItem('mockTestScores');
-        return saved ? JSON.parse(saved) : [];
+
+        if (!saved) {
+            return [];
+        }
+
+        try {
+            const parsed = JSON.parse(saved);
+            return Array.isArray(parsed)
+                ? parsed.map((score, index) => ({
+                    date: score.date,
+                    score: Number.parseFloat(score.score),
+                    rank: Number.isFinite(Number.parseInt(score.rank, 10)) && Number.parseInt(score.rank, 10) > 0 ? Number.parseInt(score.rank, 10) : index + 1,
+                    result: this.normalizeResult(score.result, score.score)
+                }))
+                : [];
+        } catch (error) {
+            return [];
+        }
     }
 
     saveScores() {
@@ -455,8 +623,8 @@ class ScoreTracker {
     }
 
     exportScoresAsCsv() {
-        const header = 'date,score';
-        const rows = this.scores.map((score) => `${score.date},${this.formatScore(score.score)}`);
+        const header = 'date,score,rank,result';
+        const rows = this.scores.map((score) => `${score.date},${this.formatScore(score.score)},${score.rank ?? ''},${this.normalizeResult(score.result, score.score)}`);
         const csv = [header, ...rows].join('\n');
         this.downloadFile(csv, 'score-tracker-backup.csv', 'text/csv');
     }
@@ -494,6 +662,7 @@ class ScoreTracker {
                             this.saveScores();
                             this.renderScores();
                             this.renderChart();
+                            this.renderRankChart();
                             this.renderTrends();
                             this.showAlert('Import Complete', 'Your score data has been imported successfully.');
                         }
@@ -547,6 +716,8 @@ class ScoreTracker {
         const headers = lines[0].split(',').map((header) => header.trim().toLowerCase());
         const dateIndex = headers.indexOf('date');
         const scoreIndex = headers.indexOf('score');
+        const rankIndex = headers.indexOf('rank');
+        const resultIndex = headers.indexOf('result');
 
         if (dateIndex === -1 || scoreIndex === -1) {
             throw new Error('CSV must contain date and score columns.');
@@ -556,7 +727,9 @@ class ScoreTracker {
             const values = line.split(',');
             return {
                 date: values[dateIndex]?.trim(),
-                score: values[scoreIndex]?.trim()
+                score: values[scoreIndex]?.trim(),
+                rank: rankIndex >= 0 ? values[rankIndex]?.trim() : '',
+                result: resultIndex >= 0 ? values[resultIndex]?.trim() : ''
             };
         });
 
@@ -567,6 +740,9 @@ class ScoreTracker {
         const normalizedScores = scoreEntries.map((entry, index) => {
             const date = entry.date;
             const score = Number.parseFloat(entry.score);
+            const parsedRank = Number.parseInt(entry.rank, 10);
+            const rank = Number.isFinite(parsedRank) && parsedRank > 0 ? parsedRank : index + 1;
+            const result = this.normalizeResult(entry.result, score);
 
             if (!date || Number.isNaN(Date.parse(date))) {
                 throw new Error(`Invalid date found in imported data at row ${index + 1}.`);
@@ -576,7 +752,7 @@ class ScoreTracker {
                 throw new Error(`Invalid score found in imported data at row ${index + 1}.`);
             }
 
-            return { date, score };
+            return { date, score, rank, result };
         });
 
         if (normalizedScores.length === 0) {
@@ -598,6 +774,9 @@ class ScoreTracker {
         const n = sortedScores.length;
         const xValues = sortedScores.map((_, index) => index);
         const yValues = sortedScores.map(score => score.score);
+        const passCount = sortedScores.filter((score) => this.normalizeResult(score.result, score.score) === 'pass').length;
+        const failCount = n - passCount;
+        const averageRank = sortedScores.reduce((sum, score) => sum + Number(score.rank || 0), 0) / n;
         
         const sumX = xValues.reduce((a, b) => a + b, 0);
         const sumY = yValues.reduce((a, b) => a + b, 0);
@@ -647,7 +826,12 @@ class ScoreTracker {
             bestScore: bestScore,
             worstScore: worstScore,
             lastScore: lastScore,
-            totalTests: n
+            totalTests: n,
+            passCount: passCount,
+            failCount: failCount,
+            passRate: (passCount / n) * 100,
+            averageRank: averageRank,
+            latestRank: sortedScores[sortedScores.length - 1].rank
         };
     }
 
@@ -703,6 +887,27 @@ class ScoreTracker {
                     <div class="trend-title">Latest Score</div>
                     <div class="trend-value">${this.formatScore(trends.lastScore)}/200</div>
                     <div class="trend-description">Your most recent test performance</div>
+                </div>
+
+                <div class="trend-card">
+                    <div class="trend-icon">🏅</div>
+                    <div class="trend-title">Average Rank</div>
+                    <div class="trend-value">${trends.averageRank.toFixed(1)}</div>
+                    <div class="trend-description">Average rank across all tests</div>
+                </div>
+
+                <div class="trend-card">
+                    <div class="trend-icon">✅</div>
+                    <div class="trend-title">Pass Rate</div>
+                    <div class="trend-value">${trends.passRate.toFixed(1)}%</div>
+                    <div class="trend-description">${trends.passCount} pass / ${trends.failCount} fail</div>
+                </div>
+
+                <div class="trend-card">
+                    <div class="trend-icon">🔢</div>
+                    <div class="trend-title">Latest Rank</div>
+                    <div class="trend-value">${trends.latestRank ?? '-'}</div>
+                    <div class="trend-description">Rank from the most recent test</div>
                 </div>
                 
                 <div class="trend-card">

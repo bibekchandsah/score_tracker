@@ -53,6 +53,19 @@
                         <input type="number" id="testScore" min="0" max="200" step="0.1" inputmode="decimal" required>
                     </div>
                 </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label for="testRank">Rank:</label>
+                        <input type="number" id="testRank" min="1" step="1" inputmode="numeric" required>
+                    </div>
+                    <div class="form-group">
+                        <label for="testResult">Result:</label>
+                        <select id="testResult" required>
+                            <option value="pass">Pass</option>
+                            <option value="fail">Fail</option>
+                        </select>
+                    </div>
+                </div>
                 <div class="button-center">
                     <button type="submit">✨ Add Score</button>
                 </div>
@@ -62,6 +75,11 @@
         <div class="chart-section">
             <h2>Score Progress</h2>
             <canvas id="scoreChart"></canvas>
+        </div>
+
+        <div class="chart-section">
+            <h2>Rank Progress</h2>
+            <canvas id="rankChart"></canvas>
         </div>
 
         <div class="trends-section">
@@ -95,6 +113,17 @@
                 <div class="form-group">
                     <label for="editScore">Score (out of 200):</label>
                     <input type="number" id="editScore" min="0" max="200" step="0.1" inputmode="decimal" required>
+                </div>
+                <div class="form-group">
+                    <label for="editRank">Rank:</label>
+                    <input type="number" id="editRank" min="1" step="1" inputmode="numeric" required>
+                </div>
+                <div class="form-group">
+                    <label for="editResult">Result:</label>
+                    <select id="editResult" required>
+                        <option value="pass">Pass</option>
+                        <option value="fail">Fail</option>
+                    </select>
                 </div>
                 <button type="submit">💾 Update Score</button>
             </form>
