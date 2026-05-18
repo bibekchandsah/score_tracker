@@ -70,7 +70,14 @@
         </div>
 
         <div class="scores-section">
-            <h2>Previous Scores</h2>
+            <div class="section-header">
+                <h2>Previous Scores</h2>
+                <div class="data-actions">
+                    <button type="button" id="exportJsonBtn" class="secondary-btn">Export JSON</button>
+                    <button type="button" id="exportCsvBtn" class="secondary-btn">Export CSV</button>
+                    <button type="button" id="importDataBtn" class="secondary-btn">Import Data</button>
+                </div>
+            </div>
             <div id="scoresList"></div>
         </div>
     </div>
@@ -120,6 +127,8 @@
             </div>
         </div>
     </div>
+
+    <input type="file" id="importFileInput" accept=".json,.csv,application/json,text/csv" hidden>
 
     <script src="script.js"></script>
 </body>

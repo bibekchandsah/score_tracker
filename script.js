@@ -23,6 +23,22 @@ class ScoreTracker {
             this.toggleTheme();
         });
 
+        document.getElementById('exportJsonBtn').addEventListener('click', () => {
+            this.exportScoresAsJson();
+        });
+
+        document.getElementById('exportCsvBtn').addEventListener('click', () => {
+            this.exportScoresAsCsv();
+        });
+
+        document.getElementById('importDataBtn').addEventListener('click', () => {
+            document.getElementById('importFileInput').click();
+        });
+
+        document.getElementById('importFileInput').addEventListener('change', (e) => {
+            this.handleImportFile(e);
+        });
+
         document.getElementById('scoreForm').addEventListener('submit', (e) => {
             e.preventDefault();
             this.addScore();
@@ -428,6 +444,146 @@ class ScoreTracker {
 
     saveScores() {
         localStorage.setItem('mockTestScores', JSON.stringify(this.scores));
+    }
+
+    exportScoresAsJson() {
+        const exportData = {
+            exportedAt: new Date().toISOString(),
+            scores: this.scores
+        };
+        this.downloadFile(JSON.stringify(exportData, null, 2), 'score-tracker-backup.json', 'application/json');
+    }
+
+    exportScoresAsCsv() {
+        const header = 'date,score';
+        const rows = this.scores.map((score) => `${score.date},${this.formatScore(score.score)}`);
+        const csv = [header, ...rows].join('\n');
+        this.downloadFile(csv, 'score-tracker-backup.csv', 'text/csv');
+    }
+
+    downloadFile(content, fileName, mimeType) {
+        const blob = new Blob([content], { type: `${mimeType};charset=utf-8` });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+    }
+
+    handleImportFile(event) {
+        const file = event.target.files && event.target.files[0];
+        if (!file) {
+            return;
+        }
+
+        const fileExtension = file.name.split('.').pop().toLowerCase();
+
+        const reader = new FileReader();
+        reader.onload = () => {
+            try {
+                const importedScores = this.parseImportedScores(String(reader.result || ''), fileExtension);
+                this.showConfirm(
+                    'Import Data',
+                    `This will replace your current ${this.scores.length} saved score(s) with ${importedScores.length} imported score(s). Continue?`,
+                    (confirmed) => {
+                        if (confirmed) {
+                            this.scores = importedScores;
+                            this.saveScores();
+                            this.renderScores();
+                            this.renderChart();
+                            this.renderTrends();
+                            this.showAlert('Import Complete', 'Your score data has been imported successfully.');
+                        }
+                    }
+                );
+            } catch (error) {
+                this.showAlert('Import Error', error.message);
+            } finally {
+                event.target.value = '';
+            }
+        };
+
+        reader.onerror = () => {
+            this.showAlert('Import Error', 'Unable to read the selected file.');
+            event.target.value = '';
+        };
+
+        reader.readAsText(file);
+    }
+
+    parseImportedScores(fileContent, fileExtension) {
+        if (fileExtension === 'json') {
+            return this.parseImportedJson(fileContent);
+        }
+
+        if (fileExtension === 'csv') {
+            return this.parseImportedCsv(fileContent);
+        }
+
+        throw new Error('Please import a .json or .csv file.');
+    }
+
+    parseImportedJson(fileContent) {
+        const parsed = JSON.parse(fileContent);
+        const candidateScores = Array.isArray(parsed) ? parsed : parsed.scores;
+
+        if (!Array.isArray(candidateScores)) {
+            throw new Error('Invalid JSON format. Expected an array of scores or an object with a scores array.');
+        }
+
+        return this.normalizeImportedScores(candidateScores);
+    }
+
+    parseImportedCsv(fileContent) {
+        const lines = fileContent.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+
+        if (lines.length < 2) {
+            throw new Error('CSV file must include a header row and at least one score.');
+        }
+
+        const headers = lines[0].split(',').map((header) => header.trim().toLowerCase());
+        const dateIndex = headers.indexOf('date');
+        const scoreIndex = headers.indexOf('score');
+
+        if (dateIndex === -1 || scoreIndex === -1) {
+            throw new Error('CSV must contain date and score columns.');
+        }
+
+        const importedScores = lines.slice(1).map((line) => {
+            const values = line.split(',');
+            return {
+                date: values[dateIndex]?.trim(),
+                score: values[scoreIndex]?.trim()
+            };
+        });
+
+        return this.normalizeImportedScores(importedScores);
+    }
+
+    normalizeImportedScores(scoreEntries) {
+        const normalizedScores = scoreEntries.map((entry, index) => {
+            const date = entry.date;
+            const score = Number.parseFloat(entry.score);
+
+            if (!date || Number.isNaN(Date.parse(date))) {
+                throw new Error(`Invalid date found in imported data at row ${index + 1}.`);
+            }
+
+            if (!Number.isFinite(score) || score < 0 || score > 200) {
+                throw new Error(`Invalid score found in imported data at row ${index + 1}.`);
+            }
+
+            return { date, score };
+        });
+
+        if (normalizedScores.length === 0) {
+            throw new Error('No valid scores found in the imported file.');
+        }
+
+        return normalizedScores;
     }
 
     calculateTrends() {
