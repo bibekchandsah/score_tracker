@@ -1,8 +1,11 @@
 class ScoreTracker {
     constructor() {
+        this.themeMediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
         this.scores = this.loadScores();
         this.chart = null;
         this.editingIndex = -1;
+        this.theme = this.loadTheme();
+        this.applyTheme(this.theme, false);
         this.init();
     }
 
@@ -12,9 +15,14 @@ class ScoreTracker {
         this.renderScores();
         this.renderChart();
         this.renderTrends();
+        this.updateThemeToggle();
     }
 
     setupEventListeners() {
+        document.getElementById('themeToggle').addEventListener('click', () => {
+            this.toggleTheme();
+        });
+
         document.getElementById('scoreForm').addEventListener('submit', (e) => {
             e.preventDefault();
             this.addScore();
@@ -61,17 +69,101 @@ class ScoreTracker {
         });
     }
 
+    loadTheme() {
+        const savedTheme = localStorage.getItem('scoreTrackerTheme');
+        if (savedTheme === 'light' || savedTheme === 'dark') {
+            return savedTheme;
+        }
+
+        return this.themeMediaQuery.matches ? 'dark' : 'light';
+    }
+
+    applyTheme(theme, persist = true) {
+        this.theme = theme;
+        document.documentElement.dataset.theme = theme;
+        document.body.dataset.theme = theme;
+        this.updateThemeMetaColor();
+
+        if (persist) {
+            localStorage.setItem('scoreTrackerTheme', theme);
+        }
+
+        this.updateThemeToggle();
+
+        if (this.chart) {
+            this.renderChart();
+        }
+    }
+
+    toggleTheme() {
+        this.applyTheme(this.theme === 'dark' ? 'light' : 'dark');
+    }
+
+    updateThemeToggle() {
+        const themeToggle = document.getElementById('themeToggle');
+        const themeToggleIcon = themeToggle.querySelector('.theme-toggle-icon');
+        const themeToggleText = themeToggle.querySelector('.theme-toggle-text');
+        const isDark = this.theme === 'dark';
+
+        themeToggle.setAttribute('aria-pressed', String(isDark));
+        themeToggle.setAttribute('aria-label', isDark ? 'Switch to light theme' : 'Switch to dark theme');
+        themeToggleIcon.textContent = isDark ? '☀️' : '🌙';
+        themeToggleText.textContent = isDark ? 'Light Mode' : 'Dark Mode';
+    }
+
+    updateThemeMetaColor() {
+        const metaThemeColor = document.querySelector('meta[name="theme-color"]');
+        if (metaThemeColor) {
+            metaThemeColor.setAttribute('content', this.theme === 'dark' ? '#0f172a' : '#ffffff');
+        }
+    }
+
+    getChartThemeColors() {
+        if (this.theme === 'dark') {
+            return {
+                border: '#7dd3fc',
+                fill: 'rgba(125, 211, 252, 0.18)',
+                point: '#7dd3fc',
+                pointHover: '#38bdf8',
+                text: '#e2e8f0',
+                grid: 'rgba(148, 163, 184, 0.2)',
+                tooltipBackground: '#0f172a',
+                tooltipBorder: '#334155'
+            };
+        }
+
+        return {
+            border: '#4facfe',
+            fill: 'rgba(79, 172, 254, 0.12)',
+            point: '#4facfe',
+            pointHover: '#00f2fe',
+            text: '#334155',
+            grid: 'rgba(148, 163, 184, 0.18)',
+            tooltipBackground: '#ffffff',
+            tooltipBorder: '#cbd5e1'
+        };
+    }
+
     setMaxDate() {
         const today = new Date().toISOString().split('T')[0];
         document.getElementById('testDate').max = today;
         document.getElementById('editDate').max = today;
     }
 
+    formatScore(value) {
+        return Number(value).toFixed(1);
+    }
+
+    parseScore(inputId) {
+        const score = Number.parseFloat(document.getElementById(inputId).value);
+        return Number.isFinite(score) ? score : NaN;
+    }
+
     addScore() {
         const date = document.getElementById('testDate').value;
-        const score = parseInt(document.getElementById('testScore').value);
+        const score = this.parseScore('testScore');
 
-        if (!date || isNaN(score)) {
+        if (!date || !Number.isFinite(score) || score < 0 || score > 200) {
             this.showAlert('Validation Error', 'Please fill in all fields correctly.');
             return;
         }
@@ -89,15 +181,15 @@ class ScoreTracker {
         this.editingIndex = index;
         const score = this.scores[index];
         document.getElementById('editDate').value = score.date;
-        document.getElementById('editScore').value = score.score;
+        document.getElementById('editScore').value = this.formatScore(score.score);
         document.getElementById('editModal').style.display = 'block';
     }
 
     updateScore() {
         const date = document.getElementById('editDate').value;
-        const score = parseInt(document.getElementById('editScore').value);
+        const score = this.parseScore('editScore');
 
-        if (!date || isNaN(score)) {
+        if (!date || !Number.isFinite(score) || score < 0 || score > 200) {
             this.showAlert('Validation Error', 'Please fill in all fields correctly.');
             return;
         }
@@ -194,7 +286,7 @@ class ScoreTracker {
                 <div class="score-item">
                     <div class="score-info">
                         <div class="score-date">${formattedDate}</div>
-                        <div class="score-value">${scoreData.score}/200</div>
+                        <div class="score-value">${this.formatScore(scoreData.score)}/200</div>
                         <div class="score-percentage">${percentage}%</div>
                     </div>
                     <div class="score-actions">
@@ -212,6 +304,7 @@ class ScoreTracker {
 
     renderChart() {
         const ctx = document.getElementById('scoreChart').getContext('2d');
+        const chartColors = this.getChartThemeColors();
         
         if (this.chart) {
             this.chart.destroy();
@@ -219,8 +312,8 @@ class ScoreTracker {
 
         if (this.scores.length === 0) {
             ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
-            ctx.font = '16px Arial';
-            ctx.fillStyle = '#666';
+            ctx.font = '16px Inter, Segoe UI, sans-serif';
+            ctx.fillStyle = chartColors.text;
             ctx.textAlign = 'center';
             ctx.fillText('No data to display', ctx.canvas.width / 2, ctx.canvas.height / 2);
             return;
@@ -245,12 +338,12 @@ class ScoreTracker {
                 datasets: [{
                     label: 'Test Scores',
                     data: data,
-                    borderColor: '#4facfe',
-                    backgroundColor: 'rgba(79, 172, 254, 0.1)',
+                    borderColor: chartColors.border,
+                    backgroundColor: chartColors.fill,
                     borderWidth: 3,
                     fill: true,
                     tension: 0.4,
-                    pointBackgroundColor: '#4facfe',
+                    pointBackgroundColor: chartColors.point,
                     pointBorderColor: '#fff',
                     pointBorderWidth: 2,
                     pointRadius: 6,
@@ -263,13 +356,24 @@ class ScoreTracker {
                 plugins: {
                     legend: {
                         display: true,
-                        position: 'top'
+                        position: 'top',
+                        labels: {
+                            color: chartColors.text
+                        }
                     },
                     tooltip: {
+                        backgroundColor: chartColors.tooltipBackground,
+                        borderColor: chartColors.tooltipBorder,
+                        borderWidth: 1,
+                        titleColor: chartColors.text,
+                        bodyColor: chartColors.text,
                         callbacks: {
+                            title: function(context) {
+                                return context[0].label;
+                            },
                             label: function(context) {
                                 const percentage = ((context.parsed.y / 200) * 100).toFixed(1);
-                                return `Score: ${context.parsed.y}/200 (${percentage}%)`;
+                                return `Score: ${Number(context.parsed.y).toFixed(1)}/200 (${percentage}%)`;
                             }
                         }
                     }
@@ -278,24 +382,39 @@ class ScoreTracker {
                     y: {
                         beginAtZero: true,
                         max: 200,
+                        grid: {
+                            color: chartColors.grid
+                        },
                         ticks: {
-                            stepSize: 25
+                            color: chartColors.text,
+                            stepSize: 25,
+                            callback: function(value) {
+                                return Number(value).toFixed(0);
+                            }
                         },
                         title: {
                             display: true,
-                            text: 'Score (out of 200)'
+                            text: 'Score (out of 200)',
+                            color: chartColors.text
                         }
                     },
                     x: {
+                        grid: {
+                            color: chartColors.grid
+                        },
+                        ticks: {
+                            color: chartColors.text
+                        },
                         title: {
                             display: true,
-                            text: 'Test Date'
+                            text: 'Test Date',
+                            color: chartColors.text
                         }
                     }
                 },
                 elements: {
                     point: {
-                        hoverBackgroundColor: '#00f2fe'
+                        hoverBackgroundColor: chartColors.pointHover
                     }
                 }
             }
@@ -405,28 +524,28 @@ class ScoreTracker {
                 <div class="trend-card">
                     <div class="trend-icon">📊</div>
                     <div class="trend-title">Average Score</div>
-                    <div class="trend-value">${trends.totalAvg.toFixed(1)}/200</div>
+                    <div class="trend-value">${this.formatScore(trends.totalAvg)}/200</div>
                     <div class="trend-description">${((trends.totalAvg / 200) * 100).toFixed(1)}% overall performance</div>
                 </div>
                 
                 <div class="trend-card">
                     <div class="trend-icon">🎯</div>
                     <div class="trend-title">Recent Performance</div>
-                    <div class="trend-value">${trends.recentAvg.toFixed(1)}/200</div>
+                    <div class="trend-value">${this.formatScore(trends.recentAvg)}/200</div>
                     <div class="trend-description">${improvementText} than earlier tests</div>
                 </div>
                 
                 <div class="trend-card">
                     <div class="trend-icon">🏆</div>
                     <div class="trend-title">Best Score</div>
-                    <div class="trend-value">${trends.bestScore}/200</div>
+                    <div class="trend-value">${this.formatScore(trends.bestScore)}/200</div>
                     <div class="trend-description">${((trends.bestScore / 200) * 100).toFixed(1)}% - your personal best!</div>
                 </div>
                 
                 <div class="trend-card">
                     <div class="trend-icon">📝</div>
                     <div class="trend-title">Latest Score</div>
-                    <div class="trend-value">${trends.lastScore}/200</div>
+                    <div class="trend-value">${this.formatScore(trends.lastScore)}/200</div>
                     <div class="trend-description">Your most recent test performance</div>
                 </div>
                 
